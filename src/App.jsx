@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { supabase, configured } from './supabase'
+import { buildXlsx } from './exportXlsx'
 
 const ISSUE = { MISSING_NOTA: 'Nota', MISSING_PO: 'PO', MISSING_TRANSFER_PROOF: 'Bukti transfer' }
 const ACCENTS = ['#0fa3a3', '#6d5bd0', '#2f6fed', '#b04fb8', '#1f8a70']
@@ -94,7 +95,7 @@ function Doc({ d, h }) {
   )
 }
 
-function Board({ rows, h, notify }) {
+function Board({ rows, h, notify, onExport }) {
   const sp = new URLSearchParams(location.search)
   const [q, setQ] = useState(sp.get('q') || ''), [iss, setIss] = useState(sp.get('k') || ''), [sort, setSort] = useState(sp.get('s') || 'az'), [tab, setTab] = useState('open')
   const [openG, setOpenG] = useState({}), [more, setMore] = useState({})
@@ -137,6 +138,7 @@ function Board({ rows, h, notify }) {
         <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Urutan supplier">
           <option value="az">Urut: A–Z</option><option value="count">Urut: Dokumen terbanyak</option><option value="old">Urut: Paling lama menunggu</option>
         </select>
+        <button className="ghost dl" onClick={onExport}>↓ Unduh Excel</button>
         {groups.length > 1 && !filtering && <button className="ghost" onClick={() => setOpenG(Object.fromEntries(groups.map(g => [g.name, !allOpen])))}>{allOpen ? 'Tutup semua' : 'Buka semua'}</button>}
       </div>
       {!groups.length && <p className="empty">{tab === 'open' && !filtering ? 'Semua dokumen sudah lengkap.' : 'Tidak ada dokumen yang cocok. Ubah atau reset pencarian.'}</p>}
@@ -349,14 +351,10 @@ export default function App() {
         notify('Dokumen dihapus', async () => { await supabase.from('po_followup').update({ deleted_at: null, delete_reason: null }).eq('id', d.id); load() })
       } }),
   } : {}
-  const exportCsv = () => {
-    const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
-    const lines = [['Jenis', 'Nomor', 'Supplier', 'Tanggal datang', 'Status', 'Item', 'Kekurangan'].join(',')].concat(rows.map(r => [
-      r.doc_type, r.doc_number, r.supplier, r.arrival_date, r.status,
-      r.items.map(i => `${i.type} ${kg(i.kg)} Kg`).join('; '), r.issues.map(i => `${lbl(i.type)}${i.done ? ' (selesai)' : ''}`).join('; ')].map(esc).join(',')))
+  const download = () => {
     const a = document.createElement('a')
-    a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv' }))
-    a.download = `backup-po-${today()}.csv`; a.click()
+    a.href = URL.createObjectURL(new Blob([buildXlsx(rows)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
+    a.download = `follow-up-po-${today()}.xlsx`; a.click()
   }
 
   return (
@@ -373,11 +371,11 @@ export default function App() {
         {!configured && <p className="panel err">Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY (lihat .env.example).</p>}
         {(!admin || sess) && <Hero rows={rows} at={at} admin={admin} />}
         {admin && !sess && <Login />}
-        {admin && sess && <div className="row act"><button className="primary" onClick={() => setForm(form ? null : {})}>{form ? 'Tutup form' : '+ Tambah dokumen'}</button>{rows && <button className="ghost" onClick={exportCsv}>Ekspor backup CSV</button>}</div>}
+        {admin && sess && <div className="row act"><button className="primary" onClick={() => setForm(form ? null : {})}>{form ? 'Tutup form' : '+ Tambah dokumen'}</button></div>}
         {admin && sess && form && <Form key={form.initial?.id || 'new'} mats={mats} suppliers={[...new Set((rows || []).map(r => r.supplier))]} initial={form.initial} notify={notify}
           onCancel={() => setForm(null)} onSaved={load} onDone={() => { setForm(null); load() }} />}
         {err && <p className="err" role="alert">{err}</p>}
-        {(!admin || sess) && (rows ? <Board rows={rows} h={h} notify={notify} /> : !err && <div aria-busy="true"><div className="sk" /><div className="sk" /><div className="sk" /></div>)}
+        {(!admin || sess) && (rows ? <Board rows={rows} h={h} notify={notify} onExport={download} /> : !err && <div aria-busy="true"><div className="sk" /><div className="sk" /><div className="sk" /></div>)}
       </main>
       <footer className="foot">Created by @mukhibcan</footer>
       <Dialog d={dlg} onClose={() => setDlg(null)} />
