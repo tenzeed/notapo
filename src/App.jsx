@@ -321,9 +321,9 @@ export default function App() {
   return (
     <>
       <header className="top">
-        <a className="brand" href="#/"><span className="mark"><i /><i /><i /><i /></span>Follow-up PO</a>
+        <a className="brand" href="#/"><span className="mark"><i /><i /><i /><i /></span>To: Mba Rani</a>
         <nav>
-          <a href="#/" aria-current={!admin}>Publik</a>
+          <a href="#/" aria-current={!admin}>Cek</a>
           <a href="#/admin" aria-current={admin}>Admin</a>
           {admin && sess && <button className="ghost" onClick={() => supabase.auth.signOut()}>Keluar</button>}
         </nav>
@@ -331,7 +331,7 @@ export default function App() {
       <main>
         {!configured && <p className="panel err">Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY (lihat .env.example).</p>}
         <div className="head">
-          <h1>{admin ? 'Dashboard Finance' : 'Dokumen yang masih perlu dilengkapi'}</h1>
+          <h1>{admin ? 'Dashboard' : 'Dokumen yang masih perlu dilengkapi'}</h1>
           {at && <span className="mut">Diperbarui {at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>}
         </div>
         {admin && !sess && <Login />}
@@ -341,6 +341,7 @@ export default function App() {
         {err && <p className="err" role="alert">{err}</p>}
         {(!admin || sess) && (rows ? <Board rows={rows} h={h} notify={notify} /> : !err && <div aria-busy="true"><div className="sk" /><div className="sk" /><div className="sk" /></div>)}
       </main>
+      <footer className="foot">Created by @mukhibcan</footer>
       <Dialog d={dlg} onClose={() => setDlg(null)} />
       {toast && <div className="toast" role="status"><span>{toast.msg}</span>{toast.undo && <button onClick={() => { toast.undo(); setToast(null) }}>Urungkan</button>}</div>}
     </>

@@ -68,3 +68,4 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:12px;display:gr
 .sk{height:64px;border-radius:16px;background:var(--line);margin-bottom:14px}
 @media (prefers-reduced-motion:no-preference){.sk{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.45}}}
 @media (max-width:760px){.dh{display:none}.doc{align-items:start}.toast{bottom:12px}}
+.foot{text-align:center;color:var(--mut);font-size:13px;padding:8px 16px 28px}
