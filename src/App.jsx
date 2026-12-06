@@ -14,9 +14,8 @@ const parseKg = v => Number(String(v).replace(/\./g, '').replace(',', '.'))
 function group(rows, sort) {
   const m = new Map()
   rows.forEach(r => {
-    const g = m.get(r.supplier) || { name: r.supplier, docs: [], tot: {} }
+    const g = m.get(r.supplier) || { name: r.supplier, docs: [] }
     g.docs.push(r)
-    r.items.forEach(i => (g.tot[i.type] = (g.tot[i.type] || 0) + Number(i.kg)))
     m.set(r.supplier, g)
   })
   const by = {
@@ -31,21 +30,26 @@ function group(rows, sort) {
 
 const summary = g =>
   `Follow-up ${g.name}\n` +
-  g.docs.map(d => `- ${d.doc_type} ${d.doc_number} (${tgl(d.arrival_date)}): kurang ${d.issues.filter(i => !i.done).map(i => lbl(i.type)).join(', ') || '-'}`).join('\n')
+  g.docs.map(d => `- ${d.doc_type} No. ${d.doc_number} (${tgl(d.arrival_date)}): belum ada ${d.issues.filter(i => !i.done).map(i => lbl(i.type)).join(', ') || '-'}`).join('\n')
 
+const ago = n => (n <= 0 ? 'hari ini' : n === 1 ? 'kemarin' : `${n} hari lalu`)
 function Doc({ d, h }) {
-  const [cls, label] = age(d.aging_days)
+  const cls = d.aging_days > 14 ? 'late' : d.aging_days > 7 ? 'warn' : 'ok'
   return (
     <article className="doc">
       <div>
-        <b className="num">{d.doc_type} {d.doc_number}</b>
-        <div className="mut meta">{tgl(d.arrival_date)}{d.status !== 'COMPLETE' && <span className={`badge ${cls}`}>{d.aging_days} hr · {label}</span>}</div>
+        <div className="kind">{d.doc_type === 'SJ' ? 'Surat Jalan (SJ)' : 'PO'}</div>
+        <b className="num">{d.doc_number}</b>
+        <div className="mut meta">Datang {tgl(d.arrival_date)}{d.status !== 'COMPLETE' && <span className={`badge ${cls}`}>{ago(d.aging_days)}</span>}</div>
       </div>
       <div className="chips">{d.items.map((i, k) => <span className="chip" key={k}>{i.type} <b>{kg(i.kg)} Kg</b></span>)}</div>
       <div className="chips">
-        {d.issues.map((i, k) => h.onToggle
-          ? <button key={k} className={`iss ${i.done ? 'done' : ''}`} onClick={() => h.onToggle(i)} title="Klik untuk ubah status">{i.done ? '✓ ' : ''}{lbl(i.type)}</button>
-          : <span key={k} className={`iss ${i.done ? 'done' : ''}`}>{i.done ? '✓ ' : ''}{lbl(i.type)}</span>)}
+        {d.issues.map((i, k) => {
+          const t = i.done ? `✓ ${lbl(i.type)} sudah ada` : `${lbl(i.type)} belum ada`
+          return h.onToggle
+            ? <button key={k} className={`iss ${i.done ? 'done' : ''}`} onClick={() => h.onToggle(i)} title="Klik untuk ubah status">{t}</button>
+            : <span key={k} className={`iss ${i.done ? 'done' : ''}`}>{t}</span>
+        })}
         {d.public_note && <span className="mut note">{d.public_note}</span>}
       </div>
       {h.onDelete && (
@@ -87,8 +91,8 @@ function Board({ rows, h, notify }) {
   return (
     <>
       <section className="stats">
-        <div><b>{open.length}</b><span>dokumen belum lengkap</span></div>
-        <div><b>{new Set(open.map(r => r.supplier)).size}</b><span>supplier</span></div>
+        <div><b>{open.length}</b><span>Dokumen belum lengkap</span></div>
+        <div><b>{new Set(open.map(r => r.supplier)).size}</b><span>Supplier yang perlu di-follow up</span></div>
       </section>
       <div className="bar">
         {h.onToggle && (
@@ -100,11 +104,11 @@ function Board({ rows, h, notify }) {
         <input type="search" placeholder="Cari SJ/PO atau supplier" value={q} onChange={e => setQ(e.target.value)} />
         {tab === 'open' && (
           <select value={iss} onChange={e => setIss(e.target.value)} aria-label="Jenis kekurangan">
-            <option value="">Semua kekurangan</option>{Object.entries(ISSUE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
+            <option value="">Filter: semua</option>{Object.entries(ISSUE).map(([k, v]) => <option key={k} value={k}>Belum ada {v}</option>)}
           </select>
         )}
         <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Urutan supplier">
-          <option value="az">Urut: A–Z</option><option value="count">Urut: Dokumen terbanyak</option><option value="old">Urut: Terlama tertunggak</option>
+          <option value="az">Urut: A–Z</option><option value="count">Urut: Dokumen terbanyak</option><option value="old">Urut: Paling lama menunggu</option>
         </select>
         {groups.length > 1 && !filtering && <button className="ghost" onClick={() => setOpenG(Object.fromEntries(groups.map(g => [g.name, !allOpen])))}>{allOpen ? 'Tutup semua' : 'Buka semua'}</button>}
       </div>
@@ -115,13 +119,12 @@ function Board({ rows, h, notify }) {
           <section className="grp" key={g.name} style={{ '--a': accent(g.name) }}>
             <header>
               <button className="tog" aria-expanded={o} onClick={() => setOpenG({ ...openG, [g.name]: !openG[g.name] })}>
-                <span className="chev" aria-hidden="true">{o ? '▾' : '▸'}</span><h2>{g.name}</h2><span className="count">{g.docs.length} dok</span>
+                <span className="chev" aria-hidden="true">{o ? '▾' : '▸'}</span><h2>{g.name}</h2><span className="count">{g.docs.length} dokumen</span><span className="hint">{o ? 'Tutup' : 'Lihat detail'}</span>
               </button>
-              {tab === 'open' && <div className="chips">{miss(g).map(([t, n]) => <span className="chip miss" key={t}>{lbl(t)} <b>{n}</b></span>)}</div>}
-              <button className="ghost" onClick={() => navigator.clipboard?.writeText(summary(g)).then(() => notify('Ringkasan tersalin'))}>Salin ringkasan</button>
+              {tab === 'open' && <div className="mut missl">Belum ada: {miss(g).map(([t, n], k) => <span key={t}>{k ? ' · ' : ''}<b>{lbl(t)}</b> ({n})</span>)}</div>}
+              <button className="ghost" onClick={() => navigator.clipboard?.writeText(summary(g)).then(() => notify('Ringkasan tersalin'))}>Salin untuk WhatsApp</button>
             </header>
-            {o && <div className="chips tot">{Object.entries(g.tot).map(([t, v]) => <span className="chip" key={t}>{t} <b>{kg(v)} Kg</b></span>)}</div>}
-            {o && <div className="dh" aria-hidden="true"><span>Dokumen</span><span>Bahan & berat</span><span>Kekurangan</span><span /></div>}
+            {o && <div className="dh" aria-hidden="true"><span>Nomor dokumen</span><span>Jenis barang & berat</span><span>Status kelengkapan</span><span /></div>}
             {o && shown.map(d => <Doc key={d.id} d={d} h={h} />)}
             {o && g.docs.length > LIMIT && !more[g.name] && <button className="ghost moreb" onClick={() => setMore({ ...more, [g.name]: true })}>Tampilkan {g.docs.length - LIMIT} dokumen lainnya</button>}
           </section>
@@ -213,7 +216,7 @@ function Form({ mats, suppliers, initial, onDone, onSaved, onCancel, notify }) {
       if (b.error) throw b.error
       if (again) {
         setF({ ...f, doc_number: '', public_note: '', internal_note: '' }); setItems([{ m: '', kg: '' }]); setIss(dflt)
-        onSaved(); notify(`${f.doc_type} ${base.doc_number} tersimpan. Lanjut dokumen berikutnya.`)
+        onSaved(); notify(`${f.doc_type} No. ${base.doc_number} tersimpan. Lanjut dokumen berikutnya.`)
       } else { notify('Dokumen tersimpan'); onDone() }
     } catch (x) {
       if (created) await supabase.from('po_followup').delete().eq('id', created)
@@ -222,10 +225,10 @@ function Form({ mats, suppliers, initial, onDone, onSaved, onCancel, notify }) {
   }
   return (
     <form className="panel" onSubmit={save}>
-      <h2>{initial ? `Edit ${initial.doc_type} ${initial.doc_number}` : 'Tambah dokumen'}</h2>
+      <h2>{initial ? `Edit ${initial.doc_type} No. ${initial.doc_number}` : 'Tambah dokumen'}</h2>
       <div className="grid">
-        <label>Jenis<select value={f.doc_type} onChange={set('doc_type')}><option>SJ</option><option>PO</option></select></label>
-        <label>Nomor<input required value={f.doc_number} onChange={set('doc_number')} /></label>
+        <label>Jenis dokumen<select value={f.doc_type} onChange={set('doc_type')}><option value="SJ">SJ (Surat Jalan)</option><option value="PO">PO</option></select></label>
+        <label>Nomor (tanpa tulisan SJ/PO)<input required placeholder="mis. 0412" value={f.doc_number} onChange={set('doc_number')} /></label>
         <label>Supplier<input required list="sup" value={f.supplier} onChange={set('supplier')} /><datalist id="sup">{suppliers.map(s => <option key={s} value={s} />)}</datalist></label>
         <label>Tanggal datang<input type="date" required max={today()} value={f.arrival_date} onChange={set('arrival_date')} /></label>
       </div>
@@ -299,9 +302,9 @@ export default function App() {
   }
   const h = admin ? {
     onToggle: async i => { await setDone([i.id], !i.done); notify(`${lbl(i.type)} ditandai ${i.done ? 'belum ada' : 'sudah ada'}`, () => setDone([i.id], i.done)) },
-    onComplete: async d => { const ids = d.issues.filter(i => !i.done).map(i => i.id); await setDone(ids, true); notify(`${d.doc_type} ${d.doc_number} ditandai lengkap`, () => setDone(ids, false)) },
+    onComplete: async d => { const ids = d.issues.filter(i => !i.done).map(i => i.id); await setDone(ids, true); notify(`${d.doc_type} No. ${d.doc_number} ditandai lengkap`, () => setDone(ids, false)) },
     onEdit: d => { setForm({ initial: d }); scrollTo({ top: 0, behavior: 'smooth' }) },
-    onDelete: d => setDlg({ title: `Hapus ${d.doc_type} ${d.doc_number}?`, text: 'Dokumen disembunyikan dan terhapus permanen setelah 30 hari.', ok: 'Hapus',
+    onDelete: d => setDlg({ title: `Hapus ${d.doc_type} No. ${d.doc_number}?`, text: 'Dokumen disembunyikan dan terhapus permanen setelah 30 hari.', ok: 'Hapus',
       onOk: async reason => {
         await supabase.from('po_followup').update({ deleted_at: new Date().toISOString(), delete_reason: reason.slice(0, 200) }).eq('id', d.id)
         await load()
@@ -310,8 +313,8 @@ export default function App() {
   } : {}
   const exportCsv = () => {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
-    const lines = [['Dokumen', 'Supplier', 'Tanggal datang', 'Status', 'Item', 'Kekurangan'].join(',')].concat(rows.map(r => [
-      `${r.doc_type} ${r.doc_number}`, r.supplier, r.arrival_date, r.status,
+    const lines = [['Jenis', 'Nomor', 'Supplier', 'Tanggal datang', 'Status', 'Item', 'Kekurangan'].join(',')].concat(rows.map(r => [
+      r.doc_type, r.doc_number, r.supplier, r.arrival_date, r.status,
       r.items.map(i => `${i.type} ${kg(i.kg)} Kg`).join('; '), r.issues.map(i => `${lbl(i.type)}${i.done ? ' (selesai)' : ''}`).join('; ')].map(esc).join(',')))
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv' }))
@@ -332,8 +335,9 @@ export default function App() {
         {!configured && <p className="panel err">Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY (lihat .env.example).</p>}
         <div className="head">
           <h1>{admin ? 'Dashboard' : 'Dokumen yang masih perlu dilengkapi'}</h1>
-          {at && <span className="mut">Diperbarui {at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>}
+          {at && <span className="mut">Data terakhir diperbarui {at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>}
         </div>
+        {!admin && <p className="intro">Daftar Surat Jalan (SJ) dan PO yang dokumennya <b>belum lengkap</b>. <b>Ketuk nama supplier</b> untuk melihat nomor dokumen dan apa yang masih belum ada. <span className="iss">Nota belum ada</span> artinya belum diterima, <span className="iss done">✓ Nota sudah ada</span> artinya sudah diterima. Keterangan hari berwarna merah berarti sudah lebih dari 14 hari.</p>}
         {admin && !sess && <Login />}
         {admin && sess && <div className="row act"><button className="primary" onClick={() => setForm(form ? null : {})}>{form ? 'Tutup form' : '+ Tambah dokumen'}</button>{rows && <button className="ghost" onClick={exportCsv}>Ekspor backup CSV</button>}</div>}
         {admin && sess && form && <Form key={form.initial?.id || 'new'} mats={mats} suppliers={[...new Set((rows || []).map(r => r.supplier))]} initial={form.initial} notify={notify}

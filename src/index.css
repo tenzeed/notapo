@@ -69,3 +69,10 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:12px;display:gr
 @media (prefers-reduced-motion:no-preference){.sk{animation:pulse 1.2s ease-in-out infinite}@keyframes pulse{50%{opacity:.45}}}
 @media (max-width:760px){.dh{display:none}.doc{align-items:start}.toast{bottom:12px}}
 .foot{text-align:center;color:var(--mut);font-size:13px;padding:8px 16px 28px}
+
+.intro{max-width:72ch;color:var(--mut);margin:0 0 18px;line-height:1.8}.intro b{color:var(--ink)}.intro .iss{font-size:12.5px;padding:1px 9px}
+.iss.done{text-decoration:none;color:var(--ink)}
+.kind{font-size:11.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);font-weight:700}
+.badge.ok{color:var(--mut)}
+.hint{margin-left:auto;color:var(--mut);font-size:13px;font-weight:500}
+.missl{flex:1 1 100%;order:3;font-size:13.5px}.missl b{color:var(--ink)}
