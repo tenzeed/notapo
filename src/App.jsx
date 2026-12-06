@@ -32,6 +32,37 @@ const summary = g =>
   `Follow-up ${g.name}\n` +
   g.docs.map(d => `- ${d.doc_type} No. ${d.doc_number} (${tgl(d.arrival_date)}): belum ada ${d.issues.filter(i => !i.done).map(i => lbl(i.type)).join(', ') || '-'}`).join('\n')
 
+function useCount(n) {
+  const [v, setV] = useState(0)
+  useEffect(() => {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return setV(n)
+    let raf, t0
+    const f = t => {
+      if (t0 === undefined) t0 = t
+      const p = Math.min((t - t0) / 800, 1)
+      setV(Math.round(n * (1 - Math.pow(1 - p, 3))))
+      if (p < 1) raf = requestAnimationFrame(f)
+    }
+    raf = requestAnimationFrame(f)
+    return () => cancelAnimationFrame(raf)
+  }, [n])
+  return v
+}
+
+function Hero({ rows, at, admin }) {
+  const open = rows ? rows.filter(r => r.status === 'OPEN' || r.status === 'PARTIAL') : []
+  const n = useCount(open.length), s = new Set(open.map(r => r.supplier)).size
+  if (!rows) return <section className="hero sk" aria-busy="true" />
+  return (
+    <section className="hero">
+      <div className="orb o1" /><div className="orb o2" />
+      <h1 className="eyebrow">{admin ? 'Dashboard' : 'Menunggu kelengkapan'}</h1>
+      <div className="big"><b>{n}</b><span>{open.length ? <>dokumen belum lengkap<br />dari {s} supplier</> : <>semua dokumen<br />sudah lengkap</>}</span></div>
+      {at && <p className="live"><i />Diperbarui {at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</p>}
+    </section>
+  )
+}
+
 const ago = n => (n <= 0 ? 'hari ini' : n === 1 ? 'kemarin' : `${n} hari lalu`)
 function Doc({ d, h }) {
   const cls = d.aging_days > 14 ? 'late' : d.aging_days > 7 ? 'warn' : 'ok'
@@ -90,10 +121,6 @@ function Board({ rows, h, notify }) {
   }
   return (
     <>
-      <section className="stats">
-        <div><b>{open.length}</b><span>Dokumen belum lengkap</span></div>
-        <div><b>{new Set(open.map(r => r.supplier)).size}</b><span>Supplier yang perlu di-follow up</span></div>
-      </section>
       <div className="bar">
         {h.onToggle && (
           <div className="tabs" role="tablist">
@@ -113,20 +140,31 @@ function Board({ rows, h, notify }) {
         {groups.length > 1 && !filtering && <button className="ghost" onClick={() => setOpenG(Object.fromEntries(groups.map(g => [g.name, !allOpen])))}>{allOpen ? 'Tutup semua' : 'Buka semua'}</button>}
       </div>
       {!groups.length && <p className="empty">{tab === 'open' && !filtering ? 'Semua dokumen sudah lengkap.' : 'Tidak ada dokumen yang cocok. Ubah atau reset pencarian.'}</p>}
-      {groups.map(g => {
+      {groups.map((g, ix) => {
         const o = isOpen(g), shown = more[g.name] ? g.docs : g.docs.slice(0, LIMIT)
         return (
-          <section className="grp" key={g.name} style={{ '--a': accent(g.name) }}>
+          <section className="grp" key={g.name} style={{ '--a': accent(g.name), '--i': ix }}>
             <header>
-              <button className="tog" aria-expanded={o} onClick={() => setOpenG({ ...openG, [g.name]: !openG[g.name] })}>
-                <span className="chev" aria-hidden="true">{o ? '▾' : '▸'}</span><h2>{g.name}</h2><span className="count">{g.docs.length} dokumen</span><span className="hint">{o ? 'Tutup' : 'Lihat detail'}</span>
-              </button>
-              {tab === 'open' && <div className="mut missl">Belum ada: {miss(g).map(([t, n], k) => <span key={t}>{k ? ' · ' : ''}<b>{lbl(t)}</b> ({n})</span>)}</div>}
-              <button className="ghost" onClick={() => navigator.clipboard?.writeText(summary(g)).then(() => notify('Ringkasan tersalin'))}>Salin untuk WhatsApp</button>
+              <h2>
+                <button className="tog" aria-expanded={o} onClick={() => setOpenG({ ...openG, [g.name]: !openG[g.name] })}>
+                  <span className="av" aria-hidden="true">{g.name.trim().charAt(0).toUpperCase()}</span>
+                  <span className="gt">
+                    <span className="gn">{g.name}</span>
+                    {tab === 'open' && <span className="mut missl">Belum ada: {miss(g).map(([t, n], k) => <span key={t}>{k ? ' · ' : ''}<b>{lbl(t)}</b> ({n})</span>)}</span>}
+                  </span>
+                  <span className="count">{g.docs.length} dokumen</span>
+                  <span className="chev" aria-hidden="true">›</span>
+                </button>
+              </h2>
             </header>
-            {o && <div className="dh" aria-hidden="true"><span>Nomor dokumen</span><span>Jenis barang & berat</span><span>Status kelengkapan</span><span /></div>}
-            {o && shown.map(d => <Doc key={d.id} d={d} h={h} />)}
-            {o && g.docs.length > LIMIT && !more[g.name] && <button className="ghost moreb" onClick={() => setMore({ ...more, [g.name]: true })}>Tampilkan {g.docs.length - LIMIT} dokumen lainnya</button>}
+            {o && (
+              <div className="reveal">
+                <div className="tools"><button className="ghost" onClick={() => navigator.clipboard?.writeText(summary(g)).then(() => notify('Ringkasan tersalin'))}>Salin untuk WhatsApp</button></div>
+                <div className="dh" aria-hidden="true"><span>Nomor dokumen</span><span>Jenis barang & berat</span><span>Status kelengkapan</span><span /></div>
+                {shown.map(d => <Doc key={d.id} d={d} h={h} />)}
+                {g.docs.length > LIMIT && !more[g.name] && <button className="ghost moreb" onClick={() => setMore({ ...more, [g.name]: true })}>Tampilkan {g.docs.length - LIMIT} dokumen lainnya</button>}
+              </div>
+            )}
           </section>
         )
       })}
@@ -333,11 +371,7 @@ export default function App() {
       </header>
       <main>
         {!configured && <p className="panel err">Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY (lihat .env.example).</p>}
-        <div className="head">
-          <h1>{admin ? 'Dashboard' : 'Dokumen yang masih perlu dilengkapi'}</h1>
-          {at && <span className="mut">Data terakhir diperbarui {at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>}
-        </div>
-        {!admin && <p className="intro">Daftar Surat Jalan (SJ) dan PO yang dokumennya <b>belum lengkap</b>. <b>Ketuk nama supplier</b> untuk melihat nomor dokumen dan apa yang masih belum ada. <span className="iss">Nota belum ada</span> artinya belum diterima, <span className="iss done">✓ Nota sudah ada</span> artinya sudah diterima. Keterangan hari berwarna merah berarti sudah lebih dari 14 hari.</p>}
+        {(!admin || sess) && <Hero rows={rows} at={at} admin={admin} />}
         {admin && !sess && <Login />}
         {admin && sess && <div className="row act"><button className="primary" onClick={() => setForm(form ? null : {})}>{form ? 'Tutup form' : '+ Tambah dokumen'}</button>{rows && <button className="ghost" onClick={exportCsv}>Ekspor backup CSV</button>}</div>}
         {admin && sess && form && <Form key={form.initial?.id || 'new'} mats={mats} suppliers={[...new Set((rows || []).map(r => r.supplier))]} initial={form.initial} notify={notify}
