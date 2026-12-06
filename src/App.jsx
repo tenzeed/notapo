@@ -1,14 +1,17 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { supabase, configured } from './supabase'
 
 const ISSUE = { MISSING_NOTA: 'Nota', MISSING_PO: 'PO', MISSING_TRANSFER_PROOF: 'Bukti transfer' }
-const ACCENTS = ['#0fa3a3', '#6d5bd0', '#e8a317', '#e4527a', '#2f6fed', '#3ba55d']
+const ACCENTS = ['#0fa3a3', '#6d5bd0', '#2f6fed', '#b04fb8', '#1f8a70']
+const LIMIT = 10
 const kg = n => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(n)
 const tgl = d => new Date(d).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
-const accent = s => ACCENTS[[...s].reduce((a, c) => a + c.charCodeAt(0), 0) % ACCENTS.length]
 const age = d => (d > 14 ? ['late', 'Terlambat'] : d > 7 ? ['warn', 'Perlu perhatian'] : ['ok', 'Baru'])
+const lbl = t => ISSUE[t] || t
+const today = () => new Date().toISOString().slice(0, 10)
+const parseKg = v => Number(String(v).replace(/\./g, '').replace(',', '.'))
 
-function group(rows) {
+function group(rows, sort) {
   const m = new Map()
   rows.forEach(r => {
     const g = m.get(r.supplier) || { name: r.supplier, docs: [], tot: {} }
@@ -16,59 +19,64 @@ function group(rows) {
     r.items.forEach(i => (g.tot[i.type] = (g.tot[i.type] || 0) + Number(i.kg)))
     m.set(r.supplier, g)
   })
+  const by = {
+    az: (a, b) => a.name.localeCompare(b.name),
+    count: (a, b) => b.docs.length - a.docs.length || a.name.localeCompare(b.name),
+    old: (a, b) => b.oldest - a.oldest || a.name.localeCompare(b.name),
+  }[sort]
   return [...m.values()]
     .map(g => ({ ...g, docs: g.docs.sort((a, b) => b.aging_days - a.aging_days), oldest: Math.max(...g.docs.map(d => d.aging_days)) }))
-    .sort((a, b) => b.oldest - a.oldest || a.name.localeCompare(b.name))
+    .sort(by)
 }
 
 const summary = g =>
   `Follow-up ${g.name}\n` +
-  g.docs.map(d => `- ${d.doc_type} ${d.doc_number} (${tgl(d.arrival_date)}): kurang ${d.issues.filter(i => !i.done).map(i => ISSUE[i.type]).join(', ') || '-'}`).join('\n')
+  g.docs.map(d => `- ${d.doc_type} ${d.doc_number} (${tgl(d.arrival_date)}): kurang ${d.issues.filter(i => !i.done).map(i => lbl(i.type)).join(', ') || '-'}`).join('\n')
 
-function Doc({ d, onToggle, onDelete, onComplete }) {
+function Doc({ d, h }) {
   const [cls, label] = age(d.aging_days)
-  const lbl = t => ISSUE[t] || t
   return (
     <article className="doc">
       <div>
         <b className="num">{d.doc_type} {d.doc_number}</b>
-        <div className="mut">{tgl(d.arrival_date)}</div>
-        {d.status !== 'COMPLETE' && <span className={`badge ${cls}`}>{d.aging_days} hari · {label}</span>}
+        <div className="mut meta">{tgl(d.arrival_date)}{d.status !== 'COMPLETE' && <span className={`badge ${cls}`}>{d.aging_days} hr · {label}</span>}</div>
       </div>
+      <div className="chips">{d.items.map((i, k) => <span className="chip" key={k}>{i.type} <b>{kg(i.kg)} Kg</b></span>)}</div>
       <div className="chips">
-        {d.items.map((i, k) => <span className="chip" key={k}>{i.type} <b>{kg(i.kg)} Kg</b></span>)}
-      </div>
-      <div className="chips">
-        {d.issues.map((i, k) =>
-          onToggle ? (
-            <button key={k} className={`iss ${i.done ? 'done' : ''}`} onClick={() => onToggle(i)} title="Klik untuk ubah status">{i.done ? '✓ ' : ''}{lbl(i.type)}</button>
-          ) : (
-            <span key={k} className={`iss ${i.done ? 'done' : ''}`}>{i.done ? '✓ ' : ''}{lbl(i.type)}</span>
-          ))}
+        {d.issues.map((i, k) => h.onToggle
+          ? <button key={k} className={`iss ${i.done ? 'done' : ''}`} onClick={() => h.onToggle(i)} title="Klik untuk ubah status">{i.done ? '✓ ' : ''}{lbl(i.type)}</button>
+          : <span key={k} className={`iss ${i.done ? 'done' : ''}`}>{i.done ? '✓ ' : ''}{lbl(i.type)}</span>)}
         {d.public_note && <span className="mut note">{d.public_note}</span>}
       </div>
-      {onDelete && (
+      {h.onDelete && (
         <div className="acts">
-          {d.status !== 'COMPLETE' && <button className="ghost" onClick={() => onComplete(d)}>Tandai lengkap</button>}
-          <button className="ghost" onClick={() => onDelete(d)} aria-label="Hapus dokumen">Hapus</button>
+          {d.status !== 'COMPLETE' && <button className="ghost" onClick={() => h.onComplete(d)}>Tandai lengkap</button>}
+          <button className="ghost" onClick={() => h.onEdit(d)}>Edit</button>
+          <button className="ghost" onClick={() => h.onDelete(d)}>Hapus</button>
         </div>
       )}
     </article>
   )
 }
 
-const LIMIT = 10
-function Board({ rows, onToggle, onDelete, onComplete }) {
-  const admin = !!onToggle
-  const [q, setQ] = useState(''), [iss, setIss] = useState(''), [tab, setTab] = useState('open')
+function Board({ rows, h, notify }) {
+  const sp = new URLSearchParams(location.search)
+  const [q, setQ] = useState(sp.get('q') || ''), [iss, setIss] = useState(sp.get('k') || ''), [sort, setSort] = useState(sp.get('s') || 'az'), [tab, setTab] = useState('open')
   const [openG, setOpenG] = useState({}), [more, setMore] = useState({})
+  useEffect(() => {
+    const p = new URLSearchParams()
+    if (q) p.set('q', q); if (iss) p.set('k', iss); if (sort !== 'az') p.set('s', sort)
+    history.replaceState(null, '', `${location.pathname}${p.toString() ? '?' + p : ''}${location.hash}`)
+  }, [q, iss, sort])
+  const names = [...new Set(rows.map(r => r.supplier))].sort((a, b) => a.localeCompare(b))
+  const accent = n => ACCENTS[names.indexOf(n) % ACCENTS.length]
   const open = rows.filter(r => r.status === 'OPEN' || r.status === 'PARTIAL')
   const done = rows.filter(r => r.status === 'COMPLETE')
   const filtering = !!(q || iss)
   const list = (tab === 'open' ? open : done).filter(r =>
     (!q || `${r.doc_number} ${r.supplier}`.toLowerCase().includes(q.toLowerCase())) &&
     (tab === 'done' || !iss || r.issues.some(i => i.type === iss && !i.done)))
-  const groups = group(list)
+  const groups = group(list, sort)
   const isOpen = g => filtering || !!openG[g.name]
   const allOpen = groups.length > 0 && groups.every(isOpen)
   const miss = g => {
@@ -83,7 +91,7 @@ function Board({ rows, onToggle, onDelete, onComplete }) {
         <div><b>{new Set(open.map(r => r.supplier)).size}</b><span>supplier</span></div>
       </section>
       <div className="bar">
-        {admin && (
+        {h.onToggle && (
           <div className="tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'open'} onClick={() => setTab('open')}>Belum lengkap</button>
             <button role="tab" aria-selected={tab === 'done'} onClick={() => setTab('done')}>Selesai ({done.length}) · hapus otomatis 30 hari</button>
@@ -95,9 +103,10 @@ function Board({ rows, onToggle, onDelete, onComplete }) {
             <option value="">Semua kekurangan</option>{Object.entries(ISSUE).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
         )}
-        {groups.length > 1 && !filtering && (
-          <button className="ghost" onClick={() => setOpenG(Object.fromEntries(groups.map(g => [g.name, !allOpen])))}>{allOpen ? 'Tutup semua' : 'Buka semua'}</button>
-        )}
+        <select value={sort} onChange={e => setSort(e.target.value)} aria-label="Urutan supplier">
+          <option value="az">Urut: A–Z</option><option value="count">Urut: Dokumen terbanyak</option><option value="old">Urut: Terlama tertunggak</option>
+        </select>
+        {groups.length > 1 && !filtering && <button className="ghost" onClick={() => setOpenG(Object.fromEntries(groups.map(g => [g.name, !allOpen])))}>{allOpen ? 'Tutup semua' : 'Buka semua'}</button>}
       </div>
       {!groups.length && <p className="empty">{tab === 'open' && !filtering ? 'Semua dokumen sudah lengkap.' : 'Tidak ada dokumen yang cocok. Ubah atau reset pencarian.'}</p>}
       {groups.map(g => {
@@ -108,14 +117,13 @@ function Board({ rows, onToggle, onDelete, onComplete }) {
               <button className="tog" aria-expanded={o} onClick={() => setOpenG({ ...openG, [g.name]: !openG[g.name] })}>
                 <span className="chev" aria-hidden="true">{o ? '▾' : '▸'}</span><h2>{g.name}</h2><span className="count">{g.docs.length} dok</span>
               </button>
-              {tab === 'open' && <div className="chips">{miss(g).map(([t, n]) => <span className="chip miss" key={t}>{ISSUE[t] || t} <b>{n}</b></span>)}</div>}
-              <button className="ghost" onClick={() => navigator.clipboard?.writeText(summary(g)).then(() => alert('Ringkasan tersalin'))}>Salin ringkasan</button>
+              {tab === 'open' && <div className="chips">{miss(g).map(([t, n]) => <span className="chip miss" key={t}>{lbl(t)} <b>{n}</b></span>)}</div>}
+              <button className="ghost" onClick={() => navigator.clipboard?.writeText(summary(g)).then(() => notify('Ringkasan tersalin'))}>Salin ringkasan</button>
             </header>
             {o && <div className="chips tot">{Object.entries(g.tot).map(([t, v]) => <span className="chip" key={t}>{t} <b>{kg(v)} Kg</b></span>)}</div>}
-            {o && shown.map(d => <Doc key={d.id} d={d} onToggle={onToggle} onDelete={onDelete} onComplete={onComplete} />)}
-            {o && g.docs.length > LIMIT && !more[g.name] && (
-              <button className="ghost moreb" onClick={() => setMore({ ...more, [g.name]: true })}>Tampilkan {g.docs.length - LIMIT} dokumen lainnya</button>
-            )}
+            {o && <div className="dh" aria-hidden="true"><span>Dokumen</span><span>Bahan & berat</span><span>Kekurangan</span><span /></div>}
+            {o && shown.map(d => <Doc key={d.id} d={d} h={h} />)}
+            {o && g.docs.length > LIMIT && !more[g.name] && <button className="ghost moreb" onClick={() => setMore({ ...more, [g.name]: true })}>Tampilkan {g.docs.length - LIMIT} dokumen lainnya</button>}
           </section>
         )
       })}
@@ -141,18 +149,36 @@ function Login() {
   )
 }
 
-function Form({ mats, suppliers, onDone, onCancel }) {
-  const [f, setF] = useState({ doc_type: 'SJ', doc_number: '', supplier: '', arrival_date: new Date().toISOString().slice(0, 10), public_note: '', internal_note: '' })
-  const [items, setItems] = useState([{ m: '', kg: '' }])
-  const [iss, setIss] = useState({ MISSING_NOTA: true, MISSING_TRANSFER_PROOF: true })
+function Dialog({ d, onClose }) {
+  const [v, setV] = useState('')
+  if (!d) return null
+  return (
+    <div className="ov" onClick={onClose}>
+      <form className="panel dlg" onClick={e => e.stopPropagation()} onSubmit={e => { e.preventDefault(); d.onOk(v); onClose() }}>
+        <h2>{d.title}</h2><p className="mut">{d.text}</p>
+        <label>Alasan (misal: salah input)<input autoFocus required maxLength={200} value={v} onChange={e => setV(e.target.value)} /></label>
+        <div className="row"><button className="primary">{d.ok}</button><button type="button" className="ghost" onClick={onClose}>Batal</button></div>
+      </form>
+    </div>
+  )
+}
+
+function Form({ mats, suppliers, initial, onDone, onSaved, onCancel, notify }) {
+  const blank = { doc_type: 'SJ', doc_number: '', supplier: '', arrival_date: today(), public_note: '', internal_note: '' }
+  const [f, setF] = useState(initial ? { doc_type: initial.doc_type, doc_number: initial.doc_number, supplier: initial.supplier, arrival_date: initial.arrival_date, public_note: initial.public_note || '', internal_note: initial.internal_note || '' } : blank)
+  const [items, setItems] = useState(initial ? initial.items.map(i => ({ m: i.type, kg: kg(i.kg) })) : [{ m: '', kg: '' }])
+  const dflt = { MISSING_NOTA: true, MISSING_TRANSFER_PROOF: true }
+  const [iss, setIss] = useState(initial ? Object.fromEntries(initial.issues.map(i => [i.type, true])) : dflt)
   const [err, setErr] = useState(''), [busy, setBusy] = useState(false)
   const set = k => e => setF({ ...f, [k]: e.target.value })
   const upd = (i, k, v) => setItems(items.map((x, n) => (n === i ? { ...x, [k]: v } : x)))
+  const dup = x => new Error(x.code === '23505' ? 'Dokumen ini sudah tercatat untuk supplier tersebut.' : x.message)
   async function save(e) {
     e.preventDefault(); setErr(''); setBusy(true)
-    let id
+    const again = e.nativeEvent.submitter?.value === 'again'
+    let created
     try {
-      const name = f.supplier.trim(), types = Object.keys(iss).filter(k => iss[k]), its = items.filter(i => i.m && i.kg)
+      const name = f.supplier.trim(), types = Object.keys(iss).filter(k => iss[k]), its = items.filter(i => i.m.trim() && i.kg)
       if (!name || !f.doc_number.trim() || !its.length || !types.length) throw new Error('Lengkapi supplier, nomor dokumen, minimal satu item, dan satu kekurangan.')
       let { data: s } = await supabase.from('supplier').select('id').eq('name_key', name.toLowerCase()).maybeSingle()
       if (!s) { const r = await supabase.from('supplier').insert({ name }).select('id').single(); if (r.error) throw r.error; s = r.data }
@@ -161,31 +187,50 @@ function Form({ mats, suppliers, onDone, onCancel }) {
         const label = i.m.trim(), code = label.toUpperCase().slice(0, 20)
         let mt = known.find(x => x.code === code)
         if (!mt) { const r = await supabase.from('material_type').insert({ code, name: label.slice(0, 80), sort_order: 99 }).select('id,code').single(); if (r.error) throw r.error; mt = r.data; known.push(mt) }
-        mrows.push({ material_type_id: mt.id, weight_kg: Number(String(i.kg).replace(/\./g, '').replace(',', '.')) })
+        mrows.push({ material_type_id: mt.id, weight_kg: parseKg(i.kg) })
       }
-      const h = await supabase.from('po_followup').insert({ doc_type: f.doc_type, doc_number: f.doc_number.trim().toUpperCase(), supplier_id: s.id, arrival_date: f.arrival_date, public_note: f.public_note || null, internal_note: f.internal_note || null }).select('id').single()
-      if (h.error) throw new Error(h.error.code === '23505' ? 'Dokumen ini sudah tercatat untuk supplier tersebut.' : h.error.message)
-      id = h.data.id
-      const a = await supabase.from('po_followup_item').insert(mrows.map(r => ({ ...r, followup_id: id })))
+      const base = { doc_type: f.doc_type, doc_number: f.doc_number.trim().toUpperCase(), supplier_id: s.id, arrival_date: f.arrival_date, public_note: f.public_note || null, internal_note: f.internal_note || null }
+      if (initial) {
+        const id = initial.id
+        const u = await supabase.from('po_followup').update({ ...base, updated_at: new Date().toISOString() }).eq('id', id)
+        if (u.error) throw dup(u.error)
+        const ins = await supabase.from('po_followup_item').insert(mrows.map(r => ({ ...r, followup_id: id })))
+        if (ins.error) throw ins.error
+        const del = await supabase.from('po_followup_item').delete().in('id', initial.items.map(i => i.id))
+        if (del.error) throw del.error
+        const have = initial.issues.map(i => i.type)
+        const add = types.filter(t => !have.includes(t)), rem = initial.issues.filter(i => !types.includes(i.type)).map(i => i.id)
+        if (add.length) { const r = await supabase.from('po_followup_issue').insert(add.map(t => ({ followup_id: id, issue_type: t }))); if (r.error) throw r.error }
+        if (rem.length) { const r = await supabase.from('po_followup_issue').delete().in('id', rem); if (r.error) throw r.error }
+        notify('Perubahan disimpan'); onDone(); return
+      }
+      const hd = await supabase.from('po_followup').insert(base).select('id').single()
+      if (hd.error) throw dup(hd.error)
+      created = hd.data.id
+      const a = await supabase.from('po_followup_item').insert(mrows.map(r => ({ ...r, followup_id: created })))
       if (a.error) throw a.error
-      const b = await supabase.from('po_followup_issue').insert(types.map(t => ({ followup_id: id, issue_type: t })))
+      const b = await supabase.from('po_followup_issue').insert(types.map(t => ({ followup_id: created, issue_type: t })))
       if (b.error) throw b.error
-      onDone()
+      if (again) {
+        setF({ ...f, doc_number: '', public_note: '', internal_note: '' }); setItems([{ m: '', kg: '' }]); setIss(dflt)
+        onSaved(); notify(`${f.doc_type} ${base.doc_number} tersimpan. Lanjut dokumen berikutnya.`)
+      } else { notify('Dokumen tersimpan'); onDone() }
     } catch (x) {
-      if (id) await supabase.from('po_followup').delete().eq('id', id)
+      if (created) await supabase.from('po_followup').delete().eq('id', created)
       setErr(x.message)
     } finally { setBusy(false) }
   }
   return (
     <form className="panel" onSubmit={save}>
-      <h2>Tambah dokumen</h2>
+      <h2>{initial ? `Edit ${initial.doc_type} ${initial.doc_number}` : 'Tambah dokumen'}</h2>
       <div className="grid">
         <label>Jenis<select value={f.doc_type} onChange={set('doc_type')}><option>SJ</option><option>PO</option></select></label>
         <label>Nomor<input required value={f.doc_number} onChange={set('doc_number')} /></label>
         <label>Supplier<input required list="sup" value={f.supplier} onChange={set('supplier')} /><datalist id="sup">{suppliers.map(s => <option key={s} value={s} />)}</datalist></label>
-        <label>Tanggal datang<input type="date" required max={new Date().toISOString().slice(0, 10)} value={f.arrival_date} onChange={set('arrival_date')} /></label>
+        <label>Tanggal datang<input type="date" required max={today()} value={f.arrival_date} onChange={set('arrival_date')} /></label>
       </div>
-      <fieldset><legend>Jenis bahan & berat (Kg)</legend><datalist id="mat">{mats.map(m => <option key={m.id} value={m.code} />)}</datalist>
+      <fieldset><legend>Jenis bahan & berat (Kg)</legend>
+        <datalist id="mat">{mats.map(m => <option key={m.id} value={m.code} />)}</datalist>
         {items.map((it, i) => (
           <div className="row" key={i}>
             <input list="mat" placeholder="Jenis bahan (ketik atau pilih)" value={it.m} onChange={e => upd(i, 'm', e.target.value)} />
@@ -201,22 +246,28 @@ function Form({ mats, suppliers, onDone, onCancel }) {
       <label>Catatan untuk publik<input maxLength={300} value={f.public_note} onChange={set('public_note')} /></label>
       <label>Catatan internal (tidak tampil di publik)<textarea rows="2" value={f.internal_note} onChange={set('internal_note')} /></label>
       {err && <p className="err" role="alert">{err}</p>}
-      <div className="row"><button className="primary" disabled={busy}>{busy ? 'Menyimpan…' : 'Simpan dokumen'}</button><button type="button" className="ghost" onClick={onCancel}>Batal</button></div>
+      <div className="row">
+        <button className="primary" value="close" disabled={busy}>{busy ? 'Menyimpan…' : initial ? 'Simpan perubahan' : 'Simpan'}</button>
+        {!initial && <button className="ghost" value="again" disabled={busy}>Simpan & tambah lagi</button>}
+        <button type="button" className="ghost" onClick={onCancel}>Batal</button>
+      </div>
     </form>
   )
 }
 
 export default function App() {
   const [hash, setHash] = useState(location.hash), [sess, setSess] = useState(null), [rows, setRows] = useState(null)
-  const [mats, setMats] = useState([]), [adding, setAdding] = useState(false), [err, setErr] = useState(''), [at, setAt] = useState(null)
+  const [mats, setMats] = useState([]), [form, setForm] = useState(null), [err, setErr] = useState(''), [at, setAt] = useState(null)
+  const [toast, setToast] = useState(null), [dlg, setDlg] = useState(null), timer = useRef()
   const admin = hash.startsWith('#/admin')
+  const notify = (msg, undo) => { clearTimeout(timer.current); setToast({ msg, undo }); timer.current = setTimeout(() => setToast(null), 7000) }
 
   useEffect(() => {
-    const h = () => setHash(location.hash)
-    addEventListener('hashchange', h)
+    const hc = () => setHash(location.hash)
+    addEventListener('hashchange', hc)
     supabase.auth.getSession().then(({ data }) => setSess(data.session))
     const { data: l } = supabase.auth.onAuthStateChange((_, s) => setSess(s))
-    return () => { removeEventListener('hashchange', h); l.subscription.unsubscribe() }
+    return () => { removeEventListener('hashchange', hc); l.subscription.unsubscribe() }
   }, [])
 
   async function load() {
@@ -225,11 +276,11 @@ export default function App() {
     if (admin) {
       if (!sess) return
       const { data, error } = await supabase.from('po_followup')
-        .select('id,doc_type,doc_number,arrival_date,status,public_note,supplier(name),po_followup_item(weight_kg,material_type(code)),po_followup_issue(id,issue_type,is_resolved)')
+        .select('id,doc_type,doc_number,arrival_date,status,public_note,internal_note,supplier(name),po_followup_item(id,weight_kg,material_type(code)),po_followup_issue(id,issue_type,is_resolved)')
         .is('deleted_at', null).order('arrival_date')
       if (error) return setErr(error.message)
       setRows(data.map(r => ({ ...r, supplier: r.supplier.name, aging_days: Math.floor((Date.now() - new Date(r.arrival_date)) / 864e5),
-        items: r.po_followup_item.map(i => ({ type: i.material_type.code, kg: i.weight_kg })),
+        items: r.po_followup_item.map(i => ({ id: i.id, type: i.material_type.code, kg: i.weight_kg })),
         issues: r.po_followup_issue.map(i => ({ id: i.id, type: i.issue_type, done: i.is_resolved })) })))
       const m = await supabase.from('material_type').select('id,code').eq('is_active', true).order('sort_order')
       setMats(m.data || [])
@@ -242,29 +293,29 @@ export default function App() {
   }
   useEffect(() => { setRows(null); load(); const t = setInterval(load, 60000); return () => clearInterval(t) }, [admin, sess])
 
-  const toggle = async i => {
-    await supabase.from('po_followup_issue').update({ is_resolved: !i.done, resolved_at: i.done ? null : new Date().toISOString() }).eq('id', i.id)
-    load()
+  const setDone = async (ids, done) => {
+    await supabase.from('po_followup_issue').update({ is_resolved: done, resolved_at: done ? new Date().toISOString() : null }).in('id', ids)
+    await load()
   }
-  const remove = async d => {
-    const reason = prompt(`Hapus ${d.doc_type} ${d.doc_number}? Tulis alasan (misal: salah input):`)
-    if (!reason) return
-    await supabase.from('po_followup').update({ deleted_at: new Date().toISOString(), delete_reason: reason.slice(0, 200) }).eq('id', d.id)
-    load()
-  }
-  const completeAll = async d => {
-    if (!confirm(`Tandai ${d.doc_type} ${d.doc_number} sudah lengkap?`)) return
-    await supabase.from('po_followup_issue').update({ is_resolved: true, resolved_at: new Date().toISOString() }).eq('followup_id', d.id).eq('is_resolved', false)
-    load()
-  }
+  const h = admin ? {
+    onToggle: async i => { await setDone([i.id], !i.done); notify(`${lbl(i.type)} ditandai ${i.done ? 'belum ada' : 'sudah ada'}`, () => setDone([i.id], i.done)) },
+    onComplete: async d => { const ids = d.issues.filter(i => !i.done).map(i => i.id); await setDone(ids, true); notify(`${d.doc_type} ${d.doc_number} ditandai lengkap`, () => setDone(ids, false)) },
+    onEdit: d => { setForm({ initial: d }); scrollTo({ top: 0, behavior: 'smooth' }) },
+    onDelete: d => setDlg({ title: `Hapus ${d.doc_type} ${d.doc_number}?`, text: 'Dokumen disembunyikan dan terhapus permanen setelah 30 hari.', ok: 'Hapus',
+      onOk: async reason => {
+        await supabase.from('po_followup').update({ deleted_at: new Date().toISOString(), delete_reason: reason.slice(0, 200) }).eq('id', d.id)
+        await load()
+        notify('Dokumen dihapus', async () => { await supabase.from('po_followup').update({ deleted_at: null, delete_reason: null }).eq('id', d.id); load() })
+      } }),
+  } : {}
   const exportCsv = () => {
     const esc = v => `"${String(v ?? '').replace(/"/g, '""')}"`
     const lines = [['Dokumen', 'Supplier', 'Tanggal datang', 'Status', 'Item', 'Kekurangan'].join(',')].concat(rows.map(r => [
       `${r.doc_type} ${r.doc_number}`, r.supplier, r.arrival_date, r.status,
-      r.items.map(i => `${i.type} ${kg(i.kg)} Kg`).join('; '), r.issues.map(i => `${ISSUE[i.type]}${i.done ? ' (selesai)' : ''}`).join('; ')].map(esc).join(',')))
+      r.items.map(i => `${i.type} ${kg(i.kg)} Kg`).join('; '), r.issues.map(i => `${lbl(i.type)}${i.done ? ' (selesai)' : ''}`).join('; ')].map(esc).join(',')))
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\n')], { type: 'text/csv' }))
-    a.download = `backup-po-${new Date().toISOString().slice(0, 10)}.csv`; a.click()
+    a.download = `backup-po-${today()}.csv`; a.click()
   }
 
   return (
@@ -284,11 +335,14 @@ export default function App() {
           {at && <span className="mut">Diperbarui {at.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>}
         </div>
         {admin && !sess && <Login />}
-        {admin && sess && <div className="row act"><button className="primary" onClick={() => setAdding(!adding)}>{adding ? 'Tutup form' : '+ Tambah dokumen'}</button>{rows && <button className="ghost" onClick={exportCsv}>Ekspor backup CSV</button>}</div>}
-        {admin && sess && adding && <Form mats={mats} suppliers={[...new Set((rows || []).map(r => r.supplier))]} onCancel={() => setAdding(false)} onDone={() => { setAdding(false); load() }} />}
+        {admin && sess && <div className="row act"><button className="primary" onClick={() => setForm(form ? null : {})}>{form ? 'Tutup form' : '+ Tambah dokumen'}</button>{rows && <button className="ghost" onClick={exportCsv}>Ekspor backup CSV</button>}</div>}
+        {admin && sess && form && <Form key={form.initial?.id || 'new'} mats={mats} suppliers={[...new Set((rows || []).map(r => r.supplier))]} initial={form.initial} notify={notify}
+          onCancel={() => setForm(null)} onSaved={load} onDone={() => { setForm(null); load() }} />}
         {err && <p className="err" role="alert">{err}</p>}
-        {(!admin || sess) && (rows ? <Board rows={rows} onToggle={admin ? toggle : null} onDelete={admin ? remove : null} onComplete={admin ? completeAll : null} /> : !err && <p className="mut">Memuat data…</p>)}
+        {(!admin || sess) && (rows ? <Board rows={rows} h={h} notify={notify} /> : !err && <div aria-busy="true"><div className="sk" /><div className="sk" /><div className="sk" /></div>)}
       </main>
+      <Dialog d={dlg} onClose={() => setDlg(null)} />
+      {toast && <div className="toast" role="status"><span>{toast.msg}</span>{toast.undo && <button onClick={() => { toast.undo(); setToast(null) }}>Urungkan</button>}</div>}
     </>
   )
 }
