@@ -77,7 +77,8 @@ fieldset{border:1px solid var(--line);border-radius:12px;padding:12px;display:gr
 .hint{margin-left:auto;color:var(--mut);font-size:13px;font-weight:500}
 .missl{flex:1 1 100%;order:3;font-size:13.5px}.missl b{color:var(--ink)}
 
-body{background:radial-gradient(900px 420px at 0% -8%,color-mix(in srgb,#6d5bd0 16%,transparent),transparent),radial-gradient(800px 420px at 100% -4%,color-mix(in srgb,#0fa3a3 16%,transparent),transparent),var(--bg)}
+html{background:var(--bg);min-height:100%}
+body{min-height:100vh;min-height:100dvh;background:radial-gradient(900px 420px at 0% -8%,color-mix(in srgb,#6d5bd0 16%,transparent),transparent) no-repeat,radial-gradient(800px 420px at 100% -4%,color-mix(in srgb,#0fa3a3 16%,transparent),transparent) no-repeat}
 .hero{position:relative;overflow:hidden;isolation:isolate;border-radius:26px;padding:clamp(22px,4.5vw,38px);margin-bottom:20px;color:#fff;background:linear-gradient(135deg,#17204a,#2a2f7d 60%,#3b2a73)}
 .hero.sk{height:170px;background:var(--line)}
 .orb{position:absolute;border-radius:50%;filter:blur(42px);opacity:.55;z-index:-1}
