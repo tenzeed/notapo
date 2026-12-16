@@ -120,7 +120,6 @@ body{min-height:100vh;min-height:100dvh;background:radial-gradient(900px 420px a
 @keyframes fade{from{opacity:0}}}
 
 main{max-width:none;padding-inline:clamp(14px,3vw,48px)}
-form.panel:not(.narrow):not(.dlg){max-width:1000px}
 .lampbtn{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--mut);padding:0;margin-right:4px}
 .lamp{overflow:visible;transition:color .4s}
 .lamp .bulb{transition:fill .4s,stroke .4s}.lamp .rays{opacity:0;transition:opacity .35s}
@@ -139,3 +138,33 @@ html.tswap,html.tswap *{transition:background-color .5s ease,color .5s ease,bord
 @keyframes flick{0%{fill-opacity:0}18%{fill-opacity:.9}28%{fill-opacity:.2}44%{fill-opacity:1}58%{fill-opacity:.55}100%{fill-opacity:.9}}
 @keyframes rays{50%{opacity:.45}}}
 @media (max-width:760px){.cmf{grid-template-columns:1fr}}
+
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+@media (max-width:900px){.two{grid-template-columns:1fr}}
+.lg{position:fixed;inset:0;z-index:40;display:grid;place-items:center;padding:20px;overflow:auto;background:radial-gradient(900px 500px at 8% 0%,color-mix(in srgb,#6d5bd0 24%,transparent),transparent) no-repeat,radial-gradient(800px 500px at 100% 100%,color-mix(in srgb,#0fa3a3 22%,transparent),transparent) no-repeat,var(--bg)}
+.lgx{position:fixed;top:14px;right:16px;width:44px;height:44px;border-radius:50%;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:26px;line-height:1;padding:0;z-index:2}
+.lgbox{width:min(940px,100%);display:grid;grid-template-columns:1fr 1fr;border-radius:28px;overflow:hidden;background:var(--card);border:1px solid var(--line);box-shadow:0 30px 80px rgba(10,15,40,.28)}
+.lgbrand{position:relative;isolation:isolate;overflow:hidden;color:#fff;padding:clamp(24px,4vw,44px);background:linear-gradient(145deg,#17204a,#2a2f7d 60%,#3b2a73);display:flex;flex-direction:column;gap:12px;min-height:440px}
+.lgbrand h2{font-size:clamp(28px,4vw,40px);letter-spacing:-.03em;line-height:1.08;margin:0}.lgbrand p{margin:0;opacity:.88;max-width:32ch}
+.lgbrand ul{list-style:none;padding:0;margin:6px 0 0;display:flex;flex-wrap:wrap;gap:8px}.lgbrand li{background:rgba(255,255,255,.14);padding:4px 12px;border-radius:99px;font-size:13px}
+.mark.big{width:48px;height:48px;gap:5px;margin-bottom:auto}.mark.big i{border-radius:11px}
+.lgform{padding:clamp(24px,4vw,44px);display:grid;gap:14px;align-content:center}
+.lgform h1{font-size:28px;margin:0;max-width:none;letter-spacing:-.02em}.lgform p{margin:0}
+.fld{position:relative;display:block}.fld svg{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--mut);pointer-events:none}
+.fld input{padding-left:44px;min-height:50px;border-radius:12px}.fld input.pw{padding-right:104px}
+.eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);border:0;background:none;color:var(--ring);font-weight:700;font-size:13px;padding:10px}
+.lgbtn{min-height:52px;border-radius:12px;font-size:16px;display:grid;place-items:center;width:100%}
+.spin{width:20px;height:20px;border:3px solid currentColor;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.back{text-align:center;font-size:13.5px;text-decoration:none}
+@media (max-width:760px){.lgbox{grid-template-columns:1fr}.lgbrand{min-height:0;padding:22px;flex-direction:row;align-items:center}.lgbrand p,.lgbrand ul{display:none}.mark.big{margin:0;width:40px;height:40px}.lgbrand h2{font-size:24px}}
+@media (prefers-reduced-motion:no-preference){
+.lg{animation:lgin .7s cubic-bezier(.3,.7,.2,1) both}
+.lg.out{animation:lgout .45s cubic-bezier(.5,0,.75,.3) both}
+@keyframes lgin{from{clip-path:circle(0 at var(--ox) var(--oy))}to{clip-path:circle(150vmax at var(--ox) var(--oy))}}
+@keyframes lgout{from{clip-path:circle(150vmax at var(--ox) var(--oy))}to{clip-path:circle(0 at var(--ox) var(--oy))}}
+.lgbox{animation:rise .6s .25s cubic-bezier(.2,.7,.2,1) both}
+.lgform>*{animation:rise .5s both;animation-delay:calc(.4s + var(--k,0)*70ms)}
+.lgform>:nth-child(2){--k:1}.lgform>:nth-child(3){--k:2}.lgform>:nth-child(4){--k:3}.lgform>:nth-child(5){--k:4}.lgform>:nth-child(6){--k:5}
+.lgform.shake{animation:shake .4s}
+@keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}}

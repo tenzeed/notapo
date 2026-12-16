@@ -216,21 +216,45 @@ function Board({ rows, h, notify, onExport, onReload }) {
   )
 }
 
-function Login() {
-  const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [err, setErr] = useState('')
+function LoginScreen({ origin }) {
+  const [email, setEmail] = useState(''), [pw, setPw] = useState(''), [show, setShow] = useState(false)
+  const [err, setErr] = useState(''), [busy, setBusy] = useState(false), [out, setOut] = useState(false), [shake, setShake] = useState(0)
+  const o = origin || { x: innerWidth - 60, y: 56 }
+  const close = e => { e?.preventDefault(); matchMedia('(prefers-reduced-motion: reduce)').matches ? (location.hash = '#/') : setOut(true) }
   const go = async e => {
-    e.preventDefault()
+    e.preventDefault(); setBusy(true); setErr('')
     const { error } = await supabase.auth.signInWithPassword({ email, password: pw })
-    if (error) setErr('Email atau kata sandi salah.')
+    setBusy(false)
+    if (error) { setErr('Email atau kata sandi salah.'); setShake(n => n + 1) }
   }
   return (
-    <form className="panel narrow" onSubmit={go}>
-      <h2>Masuk admin</h2>
-      <label>Email<input type="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
-      <label>Kata sandi<input type="password" required value={pw} onChange={e => setPw(e.target.value)} /></label>
-      {err && <p className="err" role="alert">{err}</p>}
-      <button className="primary">Masuk</button>
-    </form>
+    <div className={`lg ${out ? 'out' : ''}`} style={{ '--ox': `${o.x}px`, '--oy': `${o.y}px` }}
+      onAnimationEnd={e => { if (out && e.target === e.currentTarget) location.hash = '#/' }}>
+      <button className="lgx" onClick={close} aria-label="Tutup">×</button>
+      <div className="lgbox" role="dialog" aria-label="Masuk admin">
+        <aside className="lgbrand">
+          <div className="orb o1" /><div className="orb o2" />
+          <span className="mark big"><i /><i /><i /><i /></span>
+          <h2>To: Mba Rani</h2>
+          <p>Pantau kelengkapan Nota, PO, dan Bukti transfer dalam satu tempat.</p>
+          <ul><li>Nota & PO</li><li>Bukti transfer</li><li>Unduh Excel</li></ul>
+        </aside>
+        <form key={shake} className={`lgform ${shake ? 'shake' : ''}`} onSubmit={go}>
+          <h1>Masuk admin</h1>
+          <p className="mut">Khusus tim Finance untuk mengelola data.</p>
+          <label>Email
+            <span className="fld"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m4 7 8 6 8-6" /></svg>
+              <input type="email" required autoComplete="username" autoFocus value={email} onChange={e => setEmail(e.target.value)} /></span></label>
+          <label>Kata sandi
+            <span className="fld"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="3" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+              <input className="pw" type={show ? 'text' : 'password'} required autoComplete="current-password" value={pw} onChange={e => setPw(e.target.value)} />
+              <button type="button" className="eye" onClick={() => setShow(!show)}>{show ? 'Sembunyikan' : 'Lihat'}</button></span></label>
+          {err && <p className="err" role="alert">{err}</p>}
+          <button className="primary lgbtn" disabled={busy}>{busy ? <span className="spin" aria-label="Memproses" /> : 'Masuk'}</button>
+          <a className="mut back" href="#/" onClick={close}>← Kembali ke halaman Cek</a>
+        </form>
+      </div>
+    </div>
   )
 }
 
@@ -314,6 +338,7 @@ function Form({ mats, suppliers, initial, onDone, onSaved, onCancel, notify }) {
         <label>Supplier<input required list="sup" value={f.supplier} onChange={set('supplier')} /><datalist id="sup">{suppliers.map(s => <option key={s} value={s} />)}</datalist></label>
         <label>Tanggal datang<input type="date" required max={today()} value={f.arrival_date} onChange={set('arrival_date')} /></label>
       </div>
+      <div className="two">
       <fieldset><legend>Jenis bahan & berat (Kg)</legend>
         <datalist id="mat">{mats.map(m => <option key={m.id} value={m.code} />)}</datalist>
         {items.map((it, i) => (
@@ -328,8 +353,11 @@ function Form({ mats, suppliers, initial, onDone, onSaved, onCancel, notify }) {
         <div className="chips">{Object.entries(ISSUE).map(([k, v]) => (
           <label className="check" key={k}><input type="checkbox" checked={!!iss[k]} onChange={e => setIss({ ...iss, [k]: e.target.checked })} />{v}</label>))}</div>
       </fieldset>
+      </div>
+      <div className="two">
       <label>Catatan untuk publik<input maxLength={300} value={f.public_note} onChange={set('public_note')} /></label>
       <label>Catatan internal (tidak tampil di publik)<textarea rows="2" value={f.internal_note} onChange={set('internal_note')} /></label>
+      </div>
       {err && <p className="err" role="alert">{err}</p>}
       <div className="row">
         <button className="primary" value="close" disabled={busy}>{busy ? 'Menyimpan…' : initial ? 'Simpan perubahan' : 'Simpan'}</button>
@@ -344,13 +372,14 @@ export default function App() {
   const [hash, setHash] = useState(location.hash), [sess, setSess] = useState(null), [rows, setRows] = useState(null)
   const [mats, setMats] = useState([]), [form, setForm] = useState(null), [err, setErr] = useState(''), [at, setAt] = useState(null)
   const [toast, setToast] = useState(null), [dlg, setDlg] = useState(null), timer = useRef()
+  const [ready, setReady] = useState(false), origin = useRef(null)
   const admin = hash.startsWith('#/admin')
   const notify = (msg, undo) => { clearTimeout(timer.current); setToast({ msg, undo }); timer.current = setTimeout(() => setToast(null), 7000) }
 
   useEffect(() => {
     const hc = () => setHash(location.hash)
     addEventListener('hashchange', hc)
-    supabase.auth.getSession().then(({ data }) => setSess(data.session))
+    supabase.auth.getSession().then(({ data }) => { setSess(data.session); setReady(true) })
     const { data: l } = supabase.auth.onAuthStateChange((_, s) => setSess(s))
     return () => { removeEventListener('hashchange', hc); l.subscription.unsubscribe() }
   }, [])
@@ -422,14 +451,13 @@ export default function App() {
         <nav>
           <button className="lampbtn" onClick={toggleTheme} aria-pressed={theme === 'light'} aria-label="Ganti mode terang atau gelap" title={theme === 'light' ? 'Matikan lampu (mode gelap)' : 'Nyalakan lampu (mode terang)'}><Lamp on={theme === 'light'} /></button>
           <a href="#/" aria-current={!admin}>Cek</a>
-          <a href="#/admin" aria-current={admin}>Admin</a>
+          <a href="#/admin" aria-current={admin} onClick={e => { const b = e.currentTarget.getBoundingClientRect(); origin.current = { x: b.left + b.width / 2, y: b.top + b.height / 2 } }}>Admin</a>
           {admin && sess && <button className="ghost" onClick={() => supabase.auth.signOut()}>Keluar</button>}
         </nav>
       </header>
       <main>
         {!configured && <p className="panel err">Isi VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY (lihat .env.example).</p>}
         {(!admin || sess) && <Hero rows={rows} at={at} admin={admin} />}
-        {admin && !sess && <Login />}
         {admin && sess && <div className="row act"><button className="primary" onClick={() => setForm(form ? null : {})}>{form ? 'Tutup form' : '+ Tambah dokumen'}</button></div>}
         {admin && sess && form && <Form key={form.initial?.id || 'new'} mats={mats} suppliers={[...new Set((rows || []).map(r => r.supplier))]} initial={form.initial} notify={notify}
           onCancel={() => setForm(null)} onSaved={load} onDone={() => { setForm(null); load() }} />}
@@ -437,6 +465,7 @@ export default function App() {
         {(!admin || sess) && (rows ? <Board rows={rows} h={h} notify={notify} onExport={download} onReload={load} /> : !err && <div aria-busy="true"><div className="sk" /><div className="sk" /><div className="sk" /></div>)}
       </main>
       <footer className="foot">Created by @mukhibcan</footer>
+      {admin && ready && !sess && <LoginScreen origin={origin.current} />}
       <Dialog d={dlg} onClose={() => setDlg(null)} />
       {toast && <div className="toast" role="status"><span>{toast.msg}</span>{toast.undo && <button onClick={() => { toast.undo(); setToast(null) }}>Urungkan</button>}</div>}
     </>
