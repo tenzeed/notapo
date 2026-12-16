@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { supabase, configured } from './supabase'
 import { buildXlsx } from './exportXlsx'
 
@@ -64,8 +65,47 @@ function Hero({ rows, at, admin }) {
   )
 }
 
+function Lamp({ on }) {
+  return (
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={`lamp ${on ? 'on' : ''}`} aria-hidden="true">
+      <path className="rays" d="M12 1v1.6M3.8 4.4l1.1 1.1M20.2 4.4l-1.1 1.1M1 11.5h1.6M21.4 11.5H23" />
+      <path className="bulb" d="M9.5 18.5h5M10.3 21.5h3.4M12 4a5.7 5.7 0 0 0-3.5 10.2c.6.5 1 1.2 1 1.9v.4h5v-.4c0-.7.4-1.4 1-1.9A5.7 5.7 0 0 0 12 4Z" />
+    </svg>
+  )
+}
+
+function Comments({ d, h, ctx }) {
+  const [name, setName] = useState(() => { try { return localStorage.getItem('po_name') || '' } catch { return '' } })
+  const [msg, setMsg] = useState(''), [busy, setBusy] = useState(false), [err, setErr] = useState('')
+  const send = async e => {
+    e.preventDefault(); setBusy(true); setErr('')
+    const { error } = await supabase.rpc('add_comment', { p_followup: d.id, p_author: name, p_body: msg })
+    setBusy(false)
+    if (error) return setErr('Komentar belum terkirim. Coba lagi sebentar lagi.')
+    try { localStorage.setItem('po_name', name.trim()) } catch { /* abaikan */ }
+    setMsg(''); ctx.notify('Komentar terkirim'); ctx.reload()
+  }
+  return (
+    <div className="cm">
+      {(d.comments || []).map(c => (
+        <div className="cmt" key={c.id}>
+          <div><b>{c.author}</b><span className="mut"> · {new Date(c.at).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+            {h.onDelComment && <button className="ghost mini" onClick={() => h.onDelComment(c)}>Hapus</button>}</div>
+          <p>{c.body}</p>
+        </div>))}
+      <form className="cmf" onSubmit={send}>
+        <input required maxLength={60} placeholder="Nama Anda" value={name} onChange={e => setName(e.target.value)} />
+        <textarea required rows="2" maxLength={500} placeholder="Tulis pesan untuk dokumen ini…" value={msg} onChange={e => setMsg(e.target.value)} />
+        <button className="primary" disabled={busy}>{busy ? 'Mengirim…' : 'Kirim'}</button>
+      </form>
+      {err && <p className="err" role="alert">{err}</p>}
+    </div>
+  )
+}
+
 const ago = n => (n <= 0 ? 'hari ini' : n === 1 ? 'kemarin' : `${n} hari lalu`)
-function Doc({ d, h }) {
+function Doc({ d, h, ctx }) {
+  const [cmOpen, setCmOpen] = useState(false), nCm = (d.comments || []).length
   const cls = d.aging_days > 14 ? 'late' : d.aging_days > 7 ? 'warn' : 'ok'
   return (
     <article className="doc">
@@ -82,6 +122,7 @@ function Doc({ d, h }) {
             ? <button key={k} className={`iss ${i.done ? 'done' : ''}`} onClick={() => h.onToggle(i)} title="Klik untuk ubah status">{t}</button>
             : <span key={k} className={`iss ${i.done ? 'done' : ''}`}>{t}</span>
         })}
+        <button className={`ghost cmbtn ${nCm ? 'has' : ''}`} onClick={() => setCmOpen(!cmOpen)} aria-expanded={cmOpen}>{nCm ? `Komentar (${nCm})` : 'Tulis komentar'}</button>
         {d.public_note && <span className="mut note">{d.public_note}</span>}
       </div>
       {h.onDelete && (
@@ -91,11 +132,12 @@ function Doc({ d, h }) {
           <button className="ghost" onClick={() => h.onDelete(d)}>Hapus</button>
         </div>
       )}
+      {cmOpen && <Comments d={d} h={h} ctx={ctx} />}
     </article>
   )
 }
 
-function Board({ rows, h, notify, onExport }) {
+function Board({ rows, h, notify, onExport, onReload }) {
   const sp = new URLSearchParams(location.search)
   const [q, setQ] = useState(sp.get('q') || ''), [iss, setIss] = useState(sp.get('k') || ''), [sort, setSort] = useState(sp.get('s') || 'az'), [tab, setTab] = useState('open')
   const [openG, setOpenG] = useState({}), [more, setMore] = useState({})
@@ -143,7 +185,7 @@ function Board({ rows, h, notify, onExport }) {
       </div>
       {!groups.length && <p className="empty">{tab === 'open' && !filtering ? 'Semua dokumen sudah lengkap.' : 'Tidak ada dokumen yang cocok. Ubah atau reset pencarian.'}</p>}
       {groups.map((g, ix) => {
-        const o = isOpen(g), shown = more[g.name] ? g.docs : g.docs.slice(0, LIMIT)
+        const o = isOpen(g), shown = more[g.name] ? g.docs : g.docs.slice(0, LIMIT), cm = g.docs.reduce((t, d) => t + (d.comments || []).length, 0)
         return (
           <section className="grp" key={g.name} style={{ '--a': accent(g.name), '--i': ix }}>
             <header>
@@ -154,7 +196,7 @@ function Board({ rows, h, notify, onExport }) {
                     <span className="gn">{g.name}</span>
                     {tab === 'open' && <span className="mut missl">Belum ada: {miss(g).map(([t, n], k) => <span key={t}>{k ? ' · ' : ''}<b>{lbl(t)}</b> ({n})</span>)}</span>}
                   </span>
-                  <span className="count">{g.docs.length} dokumen</span>
+                  {cm > 0 && <span className="cmb">{cm} komentar</span>}<span className="count">{g.docs.length} dokumen</span>
                   <span className="chev" aria-hidden="true">›</span>
                 </button>
               </h2>
@@ -163,7 +205,7 @@ function Board({ rows, h, notify, onExport }) {
               <div className="reveal">
                 <div className="tools"><button className="ghost" onClick={() => navigator.clipboard?.writeText(summary(g)).then(() => notify('Ringkasan tersalin'))}>Salin untuk WhatsApp</button></div>
                 <div className="dh" aria-hidden="true"><span>Nomor dokumen</span><span>Jenis barang & berat</span><span>Status kelengkapan</span><span /></div>
-                {shown.map(d => <Doc key={d.id} d={d} h={h} />)}
+                {shown.map(d => <Doc key={d.id} d={d} h={h} ctx={{ notify, reload: onReload }} />)}
                 {g.docs.length > LIMIT && !more[g.name] && <button className="ghost moreb" onClick={() => setMore({ ...more, [g.name]: true })}>Tampilkan {g.docs.length - LIMIT} dokumen lainnya</button>}
               </div>
             )}
@@ -319,12 +361,13 @@ export default function App() {
     if (admin) {
       if (!sess) return
       const { data, error } = await supabase.from('po_followup')
-        .select('id,doc_type,doc_number,arrival_date,status,public_note,internal_note,supplier(name),po_followup_item(id,weight_kg,material_type(code)),po_followup_issue(id,issue_type,is_resolved)')
+        .select('id,doc_type,doc_number,arrival_date,status,public_note,internal_note,supplier(name),po_followup_item(id,weight_kg,material_type(code)),po_followup_issue(id,issue_type,is_resolved),po_followup_comment(id,author,body,created_at)')
         .is('deleted_at', null).order('arrival_date')
       if (error) return setErr(error.message)
       setRows(data.map(r => ({ ...r, supplier: r.supplier.name, aging_days: Math.floor((Date.now() - new Date(r.arrival_date)) / 864e5),
         items: r.po_followup_item.map(i => ({ id: i.id, type: i.material_type.code, kg: i.weight_kg })),
-        issues: r.po_followup_issue.map(i => ({ id: i.id, type: i.issue_type, done: i.is_resolved })) })))
+        issues: r.po_followup_issue.map(i => ({ id: i.id, type: i.issue_type, done: i.is_resolved })),
+        comments: r.po_followup_comment.map(c => ({ id: c.id, author: c.author, body: c.body, at: c.created_at })).sort((a, b) => a.at.localeCompare(b.at)) })))
       const m = await supabase.from('material_type').select('id,code').eq('is_active', true).order('sort_order')
       setMats(m.data || [])
     } else {
@@ -343,6 +386,7 @@ export default function App() {
   const h = admin ? {
     onToggle: async i => { await setDone([i.id], !i.done); notify(`${lbl(i.type)} ditandai ${i.done ? 'belum ada' : 'sudah ada'}`, () => setDone([i.id], i.done)) },
     onComplete: async d => { const ids = d.issues.filter(i => !i.done).map(i => i.id); await setDone(ids, true); notify(`${d.doc_type} No. ${d.doc_number} ditandai lengkap`, () => setDone(ids, false)) },
+    onDelComment: async c => { await supabase.from('po_followup_comment').delete().eq('id', c.id); await load(); notify('Komentar dihapus') },
     onEdit: d => { setForm({ initial: d }); scrollTo({ top: 0, behavior: 'smooth' }) },
     onDelete: d => setDlg({ title: `Hapus ${d.doc_type} No. ${d.doc_number}?`, text: 'Dokumen disembunyikan dan terhapus permanen setelah 30 hari.', ok: 'Hapus',
       onOk: async reason => {
@@ -351,6 +395,20 @@ export default function App() {
         notify('Dokumen dihapus', async () => { await supabase.from('po_followup').update({ deleted_at: null, delete_reason: null }).eq('id', d.id); load() })
       } }),
   } : {}
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme || 'light')
+  const toggleTheme = e => {
+    const next = theme === 'light' ? 'dark' : 'light', root = document.documentElement
+    const apply = () => { root.dataset.theme = next; try { localStorage.setItem('po_theme', next) } catch { /* abaikan */ } flushSync(() => setTheme(next)) }
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return apply()
+    if (!document.startViewTransition) {
+      root.classList.add('tswap'); apply(); setTimeout(() => root.classList.remove('tswap'), 700); return
+    }
+    const b = e.currentTarget.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2
+    const end = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y))
+    document.startViewTransition(apply).ready.then(() => root.animate(
+      { clipPath: [`circle(0px at ${x}px ${y}px)`, `circle(${end}px at ${x}px ${y}px)`] },
+      { duration: 650, easing: 'ease-in-out', pseudoElement: '::view-transition-new(root)' }))
+  }
   const download = () => {
     const a = document.createElement('a')
     a.href = URL.createObjectURL(new Blob([buildXlsx(rows)], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }))
@@ -362,6 +420,7 @@ export default function App() {
       <header className="top">
         <a className="brand" href="#/"><span className="mark"><i /><i /><i /><i /></span>To: Mba Rani</a>
         <nav>
+          <button className="lampbtn" onClick={toggleTheme} aria-pressed={theme === 'light'} aria-label="Ganti mode terang atau gelap" title={theme === 'light' ? 'Matikan lampu (mode gelap)' : 'Nyalakan lampu (mode terang)'}><Lamp on={theme === 'light'} /></button>
           <a href="#/" aria-current={!admin}>Cek</a>
           <a href="#/admin" aria-current={admin}>Admin</a>
           {admin && sess && <button className="ghost" onClick={() => supabase.auth.signOut()}>Keluar</button>}
@@ -375,7 +434,7 @@ export default function App() {
         {admin && sess && form && <Form key={form.initial?.id || 'new'} mats={mats} suppliers={[...new Set((rows || []).map(r => r.supplier))]} initial={form.initial} notify={notify}
           onCancel={() => setForm(null)} onSaved={load} onDone={() => { setForm(null); load() }} />}
         {err && <p className="err" role="alert">{err}</p>}
-        {(!admin || sess) && (rows ? <Board rows={rows} h={h} notify={notify} onExport={download} /> : !err && <div aria-busy="true"><div className="sk" /><div className="sk" /><div className="sk" /></div>)}
+        {(!admin || sess) && (rows ? <Board rows={rows} h={h} notify={notify} onExport={download} onReload={load} /> : !err && <div aria-busy="true"><div className="sk" /><div className="sk" /><div className="sk" /></div>)}
       </main>
       <footer className="foot">Created by @mukhibcan</footer>
       <Dialog d={dlg} onClose={() => setDlg(null)} />

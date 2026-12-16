@@ -6,8 +6,8 @@ const esc = v => String(v ?? '').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001
 const STATUS = { OPEN: 'Belum lengkap', PARTIAL: 'Sebagian lengkap', COMPLETE: 'Lengkap' }
 const serial = d => { const [y, m, n] = d.split('-').map(Number); return Math.floor(Date.UTC(y, m - 1, n) / 864e5) + 25569 }
 const kg = n => new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 }).format(n)
-const HEAD = ['Supplier', 'Jenis dokumen', 'Nomor', 'Tanggal datang', 'Umur (hari)', 'Jenis barang & berat', 'Total (Kg)', 'Nota', 'PO', 'Bukti transfer', 'Status']
-const WIDTH = [28, 17, 16, 15, 11, 42, 13, 12, 12, 15, 16]
+const HEAD = ['Supplier', 'Jenis dokumen', 'Nomor', 'Tanggal datang', 'Umur (hari)', 'Jenis barang & berat', 'Total (Kg)', 'Nota', 'PO', 'Bukti transfer', 'Status', 'Komentar']
+const WIDTH = [28, 17, 16, 15, 11, 42, 13, 12, 12, 15, 16, 50]
 
 export function buildXlsx(rows) {
   const chk = (r, t) => { const i = r.issues.find(x => x.type === t); return i ? (i.done ? 'Sudah ada' : 'Belum ada') : '-' }
@@ -16,7 +16,7 @@ export function buildXlsx(rows) {
     .map(r => [
       r.supplier, r.doc_type === 'SJ' ? 'Surat Jalan (SJ)' : 'PO', String(r.doc_number), serial(r.arrival_date), r.aging_days,
       r.items.map(i => `${i.type} ${kg(i.kg)} Kg`).join('; '), r.items.reduce((t, i) => t + Number(i.kg), 0),
-      chk(r, 'MISSING_NOTA'), chk(r, 'MISSING_PO'), chk(r, 'MISSING_TRANSFER_PROOF'), STATUS[r.status] || r.status,
+      chk(r, 'MISSING_NOTA'), chk(r, 'MISSING_PO'), chk(r, 'MISSING_TRANSFER_PROOF'), STATUS[r.status] || r.status, (r.comments || []).map(c => `${c.author}: ${c.body}`).join(' | '),
     ])
   const style = { 0: 0, 3: 2, 6: 3 }
   const cell = (v, ci, ri, s) => {
