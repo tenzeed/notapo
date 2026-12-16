@@ -232,16 +232,22 @@ function LoginScreen({ origin }) {
       onAnimationEnd={e => { if (out && e.target === e.currentTarget) location.hash = '#/' }}>
       <button className="lgx" onClick={close} aria-label="Tutup">×</button>
       <div className="lgbox" role="dialog" aria-label="Masuk admin">
-        <aside className="lgbrand">
-          <div className="orb o1" /><div className="orb o2" />
+        <aside className="lgbrand" aria-hidden="true">
+          <div className="orb o1" /><div className="orb o2" /><div className="orb o3" />
           <span className="mark big"><i /><i /><i /><i /></span>
-          <h2>To: Mba Rani</h2>
-          <p>Pantau kelengkapan Nota, PO, dan Bukti transfer dalam satu tempat.</p>
-          <ul><li>Nota & PO</li><li>Bukti transfer</li><li>Unduh Excel</li></ul>
+          <div className="stack">
+            {['#0fa3a3', '#6d5bd0', '#e4527a'].map((c, i) => (
+              <div className="gc" key={c} style={{ '--i': i, '--c': c }}>
+                <span className="gdot" />
+                <span className="gline w1" /><span className="gline w2" />
+                <svg className="gchk" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" /><path d="m7.5 12.5 3 3 6-6.5" /></svg>
+              </div>
+            ))}
+          </div>
         </aside>
         <form key={shake} className={`lgform ${shake ? 'shake' : ''}`} onSubmit={go}>
           <h1>Masuk admin</h1>
-          <p className="mut">Khusus tim Finance untuk mengelola data.</p>
+          <p className="mut">Khusus admin untuk mengelola data.</p>
           <label>Email
             <span className="fld"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3" /><path d="m4 7 8 6 8-6" /></svg>
               <input type="email" required autoComplete="username" autoFocus value={email} onChange={e => setEmail(e.target.value)} /></span></label>

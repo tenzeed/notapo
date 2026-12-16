@@ -168,3 +168,22 @@ html.tswap,html.tswap *{transition:background-color .5s ease,color .5s ease,bord
 .lgform>:nth-child(2){--k:1}.lgform>:nth-child(3){--k:2}.lgform>:nth-child(4){--k:3}.lgform>:nth-child(5){--k:4}.lgform>:nth-child(6){--k:5}
 .lgform.shake{animation:shake .4s}
 @keyframes shake{20%,60%{transform:translateX(-8px)}40%,80%{transform:translateX(8px)}}}
+
+.lgbrand{align-items:center;justify-content:center}
+.lgbrand .mark.big{position:absolute;left:28px;top:28px;margin:0}
+.lgbrand .o1{width:230px;height:230px;background:#0fa3a3;right:-60px;top:-70px}.lgbrand .o2{width:210px;height:210px;background:#e4527a;right:-30px;bottom:-90px}
+.lgbrand .o3{width:200px;height:200px;background:#6d5bd0;left:-70px;bottom:40px}
+.stack{position:relative;width:min(290px,78%);height:290px}
+.gc{position:absolute;left:0;right:0;top:calc(var(--i)*100px);height:88px;border-radius:22px;padding:0 20px;display:grid;grid-template-columns:auto 1fr auto;grid-template-rows:auto auto;align-content:center;gap:8px 14px;translate:calc((var(--i) - 1)*18px) 0;background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.3);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);box-shadow:0 18px 40px rgba(5,8,30,.4)}
+.gdot{grid-row:span 2;align-self:center;width:40px;height:40px;border-radius:13px;background:var(--c)}
+.gline{height:8px;border-radius:99px;background:rgba(255,255,255,.6);align-self:end}.gline.w2{width:58%;opacity:.45;align-self:start}
+.gchk{grid-row:span 2;grid-column:3;align-self:center;width:30px;height:30px;fill:none;stroke:#4ade80;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.gchk circle{stroke-dasharray:63}.gchk path{stroke-dasharray:20}
+@media (max-width:760px){.lgbrand{flex-direction:row;justify-content:flex-start;min-height:0;padding:20px 24px}.lgbrand .mark.big{position:static}.stack{display:none}}
+@media (prefers-reduced-motion:no-preference){
+.gc{animation:bob 5.5s ease-in-out infinite;animation-delay:calc(var(--i)*-1.4s)}
+.gchk circle,.gchk path{animation:draw 6.5s ease-in-out infinite;animation-delay:calc(var(--i)*.9s)}
+.gchk circle{--len:63}.gchk path{--len:20}
+.lgbrand .orb{animation:float 10s ease-in-out infinite}
+@keyframes bob{50%{transform:translateY(-12px)}}
+@keyframes draw{0%,6%{stroke-dashoffset:var(--len)}24%,86%{stroke-dashoffset:0}100%{stroke-dashoffset:var(--len)}}}
